@@ -55,14 +55,45 @@ nav button[aria-pressed=false]:hover{border-color:var(--line2)}
 button:active{transform:scale(.97)}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #mute{position:fixed;left:24px;bottom:38px}
-#clock{position:fixed;left:44px;top:44px;color:var(--dim);font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
+#clock{position:fixed;left:88px;top:44px;color:var(--dim);font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
+/* Tasks */
+#list{position:fixed;left:34px;top:34px;width:44px;padding:0;display:grid;place-items:center;z-index:6}
+svg.icon{width:20px;height:20px;fill:currentColor;display:block}
+#tasks{position:fixed;left:34px;top:90px;width:min(320px,100vw - 68px);max-height:calc(100dvh - 190px);z-index:5;display:flex;flex-direction:column;background:var(--bg);border:1.5px solid var(--ink);border-radius:6px;transform-origin:0 0;transition:opacity .25s ease,transform .25s ease}
+#tasks:not(.open){opacity:0;transform:translateY(-8px) scale(.98);visibility:hidden;transition:opacity .25s ease,transform .25s ease,visibility 0s .25s}
+#tasks form{display:flex;border-bottom:1.5px solid var(--line)}
+#new{flex:1;min-width:0;height:48px;padding:0 4px 0 14px;border:0;background:none;color:var(--ink);font:inherit;outline:0}
+#new::placeholder{color:var(--dim);opacity:1}
+#tasks form:focus-within{border-color:var(--ink)}
+#tasks button.small{flex:none;width:44px;padding:0;display:grid;place-items:center}
+#tasks ul{list-style:none;margin:0;padding:4px 0;overflow-y:auto;overscroll-behavior:contain}
+.task{display:flex;align-items:flex-start;padding-left:14px}
+.task input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:13px 12px 0 0;border:1.5px solid var(--ink);border-radius:3px;background:var(--bg);cursor:pointer;transition:box-shadow .2s ease}
+.task input:checked{box-shadow:inset 0 0 0 3px var(--bg),inset 0 0 0 10px var(--ink)}
+.task input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.task span{flex:1;min-width:0;padding:10px 0;overflow-wrap:anywhere;outline:0;transition:color .25s ease;cursor:text}
+.task span:focus{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+.task.done span:not(:focus){color:var(--dim);text-decoration:line-through}
+#foot{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding-left:14px;border-top:1.5px solid var(--line);color:var(--dim);font-size:14px}
+#foot button{font-size:14px;padding:0 14px}
+/* with room to spare, the timer moves over so the card never covers it */
+body{transition:padding .35s ease}
+#time{transition:font-size .35s ease}
+@media(min-width:900px){body.tasks{padding-left:370px}body.tasks #time{font-size:min(18vw - 62px,190px)}}
+@media(prefers-reduced-motion:reduce){body,#time,#tasks{transition:none}}
 </style>
 </head>
 <body>
 <canvas id="map" aria-hidden="true"></canvas>
 <canvas id="pointer" aria-hidden="true"></canvas>
 <button id="mute"></button>
+<button id="list" aria-label="Tasks" title="Tasks" aria-expanded="false" aria-controls="tasks"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 2h4v4H1zM1 8h4v4H1zM1 14h4v4H1zM8 4l1-1h9l1 1-1 1H9zM8 10l1-1h9l1 1-1 1H9zM8 16l1-1h9l1 1-1 1H9z"/></svg></button>
 <time id="clock" aria-label="Local time"></time>
+<section id="tasks" aria-label="Tasks">
+<form><input id="new" placeholder="Add a task" aria-label="Add a task" maxlength="200" autocomplete="off" enterkeyhint="done"><button class="small" aria-label="Add"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3h2v6h6v2h-6v6H9v-6H3V9h6z"/></svg></button></form>
+<ul></ul>
+<div id="foot"><span role="status"></span><button type="button"></button></div>
+</section>
 <nav><button id="down" aria-pressed="true">Timer</button><button id="up" aria-pressed="false">Stopwatch</button></nav>
 <div id="time">
 <div class="cell"><input id="h" aria-label="Hours" inputmode="numeric" autocomplete="off" value="00"></div>
@@ -201,9 +232,75 @@ boxes.forEach((b, i) => {
   };
 });
 addEventListener('keydown', e => {
-  if (e.code === 'Space' && !e.repeat && !/INPUT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); toggle(); }
+  if (e.code === 'Space' && !e.repeat && !/INPUT|BUTTON/.test(e.target.tagName) && !e.target.isContentEditable) { e.preventDefault(); toggle(); }
 });
 draw(); setInterval(draw, 200);
+
+// ---- Tasks: saved in this browser the moment anything changes, and kept until deleted ----
+const TKEY = 'timer-tasks', card = $('tasks'), rows = card.querySelector('ul'), status = card.querySelector('#foot span'), extra = card.querySelector('#foot button');
+let todo = {open: false, items: []}; // items: {text, done}
+let undo = null, undoTimer, blocked = false;
+function loadTasks() { try { const o = JSON.parse(localStorage.getItem(TKEY)); if (o && Array.isArray(o.items)) todo = o; } catch (e) {} }
+function saveTasks() { try { localStorage.setItem(TKEY, JSON.stringify(todo)); blocked = false; } catch (e) { blocked = true; } }
+const BIN = '<svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 2h6v2h4v2H3V4h4zM4 7h12l-1 11H5zm3 2 .5 7H9l-.4-7zm4.4 0L11 16h1.5L13 9z" fill-rule="evenodd"/></svg>';
+function foot() {
+  const n = todo.items.filter(i => !i.done).length, done = todo.items.length - n;
+  status.textContent = blocked ? "Can't save in this browser" : undo ? 'Deleted' : !todo.items.length ? 'No tasks yet' : n ? n + ' left' : 'All done';
+  extra.textContent = undo ? 'Undo' : 'Delete done';
+  extra.style.visibility = undo || done ? '' : 'hidden';
+}
+function showTasks() {
+  rows.replaceChildren(...todo.items.map(item => {
+    const li = document.createElement('li'), box = document.createElement('input'), text = document.createElement('span'), bin = document.createElement('button');
+    li.className = 'task' + (item.done ? ' done' : '');
+    box.type = 'checkbox'; box.checked = item.done; box.setAttribute('aria-label', 'Done: ' + item.text);
+    box.onchange = () => { item.done = box.checked; li.classList.toggle('done', item.done); saveTasks(); foot(); };
+    // click the words to edit them; Enter keeps the change, Escape drops it
+    text.textContent = item.text; text.contentEditable = 'true'; text.spellcheck = false;
+    text.setAttribute('role', 'textbox'); text.setAttribute('aria-label', 'Edit task');
+    text.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); text.blur(); }
+      if (e.key === 'Escape') { e.stopPropagation(); text.textContent = item.text; text.blur(); }
+    };
+    text.onpaste = e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); };
+    text.onblur = () => {
+      const now = text.textContent.replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (now && now !== item.text) { item.text = now; box.setAttribute('aria-label', 'Done: ' + now); saveTasks(); foot(); }
+      text.textContent = item.text; // left empty: put it back, only the bin deletes
+    };
+    bin.type = 'button'; bin.className = 'small'; bin.innerHTML = BIN; bin.title = 'Delete'; bin.setAttribute('aria-label', 'Delete: ' + item.text);
+    bin.onclick = () => remove(i => i !== item);
+    li.append(box, text, bin); return li;
+  }));
+  foot();
+}
+function remove(keep) { // deleting can be undone for a few seconds
+  undo = todo.items; todo.items = todo.items.filter(keep);
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => { undo = null; foot(); }, 6000);
+  saveTasks(); showTasks();
+}
+extra.onclick = () => {
+  if (undo) { todo.items = undo; undo = null; clearTimeout(undoTimer); saveTasks(); showTasks(); }
+  else remove(i => !i.done);
+};
+card.querySelector('form').onsubmit = e => {
+  e.preventDefault();
+  const text = $('new').value.replace(/\s+/g, ' ').trim(); if (!text) return $('new').focus();
+  undo = null; clearTimeout(undoTimer);
+  todo.items.push({text, done: false}); $('new').value = '';
+  saveTasks(); showTasks(); rows.scrollTop = rows.scrollHeight; $('new').focus();
+};
+function openTasks() {
+  card.classList.toggle('open', todo.open); document.body.classList.toggle('tasks', todo.open); $('list').setAttribute('aria-expanded', todo.open);
+  setTimeout(() => dispatchEvent(new Event('resize')), 400);
+}
+$('list').onclick = () => { todo.open = !todo.open; saveTasks(); openTasks(); if (todo.open && matchMedia('(hover:hover)').matches) $('new').focus(); };
+card.onkeydown = e => { if (e.key === 'Escape') { todo.open = false; saveTasks(); openTasks(); $('list').focus(); } };
+addEventListener('storage', e => { // changed in another tab
+  if (e.key !== TKEY || card.contains(document.activeElement) && document.activeElement.isContentEditable) return;
+  const open = todo.open; loadTasks(); todo.open = open; undo = null; showTasks();
+});
+loadTasks(); showTasks(); openTasks();
 
 // ---- Topographic map: contour lines of a slowly changing landscape ----
 const MAP = {
@@ -263,7 +360,7 @@ function map(sec) {
   // fade the lines out behind the numbers so they stay easy to read
   const r = $('time').getBoundingClientRect();
   mx.save(); mx.globalCompositeOperation = 'destination-out';
-  mx.translate(w / 2, r.top + r.height * 0.7); mx.scale(r.width * 0.72, r.height * 1.5);
+  mx.translate(r.left + r.width / 2, r.top + r.height * 0.7); mx.scale(r.width * 0.72, r.height * 1.5);
   const g = mx.createRadialGradient(0, 0, 0, 0, 0, 1);
   g.addColorStop(0, 'rgba(0,0,0,.9)'); g.addColorStop(0.55, 'rgba(0,0,0,.8)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   mx.fillStyle = g; mx.fillRect(-1, -1, 2, 2); mx.restore();
@@ -333,7 +430,7 @@ addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') { document.documentElement.classList.remove('mouse'); return; }
   mouse.x = e.clientX; mouse.y = e.clientY;
   if (!mouse.in) { tailX.set(mouse.x); tailY.set(mouse.y); mouse.in = true; } // coming back on to the page
-  mouse.over = !!e.target.closest('button, #time:not(.up) .cell');
+  mouse.over = !!e.target.closest('button, #time:not(.up) .cell, #tasks input, .task span');
   document.documentElement.classList.add('mouse'); pp.classList.add('in');
 });
 addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { mouse.down = true; ripples.push({x: e.clientX, y: e.clientY, age: 0}); } });
