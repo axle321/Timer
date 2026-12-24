@@ -12,10 +12,10 @@
 /* Colours (keep them as 6-digit hex). --line is the map lines, --line2 every fifth, darker line */
 :root{color-scheme:light dark;--bg:#ffffff;--ink:#0a0a0a;--dim:#4a4a4a;--done:#c80028;--line:#c4c4c4;--line2:#808080}
 @media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--ink:#ffffff;--dim:#c4c4c4;--done:#ff6b7f;--line:#3a3a3a;--line2:#727272}}
-/* The mouse pointer is a small frame of LED bars, drawn by the script. "difference" keeps it
+/* The mouse pointer is a dot with a ring following it, drawn by the script. "difference" keeps it
    visible on anything: dark on light, light on dark */
 html.mouse,html.mouse *{cursor:none!important}
-#pointer{position:fixed;left:-40px;top:-40px;width:80px;height:80px;z-index:10;pointer-events:none;mix-blend-mode:difference;opacity:0;transition:opacity .15s}
+#pointer{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:10;pointer-events:none;mix-blend-mode:difference;opacity:0;transition:opacity .15s}
 html.mouse #pointer.in{opacity:1}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -25,7 +25,6 @@ body{margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.
 /* LED digits. font-size is the height of the digits */
 #time{display:flex;align-items:center;font-size:min(18vw,190px);transform:skewX(-5deg)}
 .cell{position:relative;display:flex;gap:.1em;padding:.09em .07em;border-radius:.06em}
-.cell:focus-within{background:color-mix(in srgb,var(--ink) 13%,transparent)}
 #time svg{display:block;height:1em;width:.56em;fill:var(--ink)}
 #time svg.colon{width:.2em}
 #time.done svg{fill:var(--done)}
@@ -48,6 +47,11 @@ nav button:hover{background:none}
 nav button[aria-pressed=false]:hover{border-color:var(--line2)}
 #time:not(.up) .cell:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 }
+/* The part being edited is flipped: light digits on a solid dark block (the other way round in dark mode) */
+#time .cell svg{transition:fill .2s ease}
+#time:not(.up) .cell:focus-within{background:var(--ink);transition-duration:.2s}
+#time:not(.up) .cell:focus-within svg{fill:var(--bg)}
+.cell:focus-within polygon:not(.on){opacity:.16}
 button:active{transform:scale(.97)}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #mute{position:fixed;left:24px;bottom:38px}
@@ -55,7 +59,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 </head>
 <body>
 <canvas id="map" aria-hidden="true"></canvas>
-<canvas id="pointer" width="160" height="160" aria-hidden="true"></canvas>
+<canvas id="pointer" aria-hidden="true"></canvas>
 <button id="mute"></button>
 <nav><button id="down" aria-pressed="true">Timer</button><button id="up" aria-pressed="false">Stopwatch</button></nav>
 <div id="time">
@@ -296,40 +300,40 @@ function ring(c, radius, phase, wobble) {
   c.closePath();
 }
 
-// ---- Mouse pointer: a square dot framed by four LED bars. Over things you can click the frame
-// clicks round into a diamond; pressing clamps the bars in, and they spring back when you let go ----
-const pc = $('pointer').getContext('2d');
+// ---- Mouse pointer: a dot, with a ring that follows just behind on a spring. The ring opens over
+// things you can click, tightens when you press, and sends out a ripple ----
+const pp = $('pointer'), pc = pp.getContext('2d');
+Object.assign(mouse, {x: 0, y: 0, in: false});
 const spring = (value, stiff, damp) => ({value, speed: 0, stiff, damp, to(goal, dt) {
   for (let i = 0; i < 4; i++) { this.speed += ((goal - this.value) * this.stiff - this.speed * this.damp) * dt / 4; this.value += this.speed * dt / 4; }
   return this.value;
-}});
-const turn = spring(0, 520, 27), gap = spring(10, 900, 32), dot = spring(2.5, 900, 36);
-let drawn = 0;
+}, set(v) { this.value = v; this.speed = 0; }});
+const dot = spring(4, 600, 30), halo = spring(14, 520, 26), tailX = spring(0, 260, 24), tailY = spring(0, 260, 24);
+let ripples = [], drawn = 0;
+const disc = (x, y, q) => { pc.beginPath(); pc.arc(x, y, Math.max(0.1, q), 0, 7); };
 function pointer(sec) {
-  const dt = Math.min(0.033, Math.max(0, sec - drawn)); drawn = sec;
-  const angle = turn.to(mouse.over ? Math.PI / 4 : 0, dt);
-  const out = gap.to(mouse.down ? 6.5 : mouse.over ? 12 : 10, dt), half = dot.to(mouse.down ? 3.5 : 2.5, dt);
-  pc.setTransform(2, 0, -0.174, 2, 80, 80); pc.clearRect(-45, -40, 90, 80); // same slant as the digits
-  pc.fillStyle = '#fff';
-  pc.fillRect(-half, -half, half * 2, half * 2);
-  pc.rotate(angle);
-  for (let i = 0; i < 4; i++) { // a pointed bar, like one segment of a digit
-    const len = out - 1.2, w = 1.6;
-    pc.beginPath(); pc.moveTo(-len, -out); pc.lineTo(-len + w, -out - w); pc.lineTo(len - w, -out - w);
-    pc.lineTo(len, -out); pc.lineTo(len - w, -out + w); pc.lineTo(-len + w, -out + w); pc.closePath(); pc.fill();
-    pc.rotate(Math.PI / 2);
-  }
+  const dt = Math.min(0.033, Math.max(0.001, sec - drawn)); drawn = sec;
+  const d = devicePixelRatio || 1, w = Math.round(innerWidth * d), h = Math.round(innerHeight * d);
+  if (pp.width !== w || pp.height !== h) { pp.width = w; pp.height = h; }
+  pc.setTransform(d, 0, 0, d, 0, 0); pc.clearRect(0, 0, innerWidth, innerHeight); pc.fillStyle = pc.strokeStyle = '#fff';
+  disc(mouse.x, mouse.y, dot.to(mouse.down ? 7 : mouse.over ? 5 : 4, dt)); pc.fill();
+  pc.lineWidth = mouse.over ? 2 : 1.5;
+  disc(tailX.to(mouse.x, dt), tailY.to(mouse.y, dt), halo.to(mouse.down ? 9 : mouse.over ? 21 : 14, dt)); pc.stroke();
+  ripples = ripples.filter(p => (p.age += dt / 0.45) < 1);
+  pc.lineWidth = 2;
+  for (const p of ripples) { pc.globalAlpha = (1 - p.age) ** 2; disc(p.x, p.y, 12 + 30 * (1 - (1 - p.age) ** 3)); pc.stroke(); }
+  pc.globalAlpha = 1;
 }
 addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') { document.documentElement.classList.remove('mouse'); return; }
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  if (!mouse.in) { tailX.set(mouse.x); tailY.set(mouse.y); mouse.in = true; } // coming back on to the page
   mouse.over = !!e.target.closest('button, #time:not(.up) .cell');
-  document.documentElement.classList.add('mouse');
-  $('pointer').classList.add('in');
-  $('pointer').style.transform = `translate(${e.clientX}px,${e.clientY}px)`;
+  document.documentElement.classList.add('mouse'); pp.classList.add('in');
 });
-addEventListener('pointerdown', () => mouse.down = true);
+addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { mouse.down = true; ripples.push({x: e.clientX, y: e.clientY, age: 0}); } });
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => mouse.down = false);
-document.documentElement.addEventListener('mouseleave', () => { $('pointer').classList.remove('in'); });
+document.documentElement.addEventListener('mouseleave', () => { mouse.in = false; pp.classList.remove('in'); });
 
 // If the device asks for less motion, the background stays still
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
