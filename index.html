@@ -55,12 +55,14 @@ nav button[aria-pressed=false]:hover{border-color:var(--line2)}
 button:active{transform:scale(.97)}
 button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #mute{position:fixed;left:24px;bottom:38px}
+#clock{position:fixed;left:44px;top:44px;color:var(--dim);font-size:16px;line-height:1.5;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 <canvas id="map" aria-hidden="true"></canvas>
 <canvas id="pointer" aria-hidden="true"></canvas>
 <button id="mute"></button>
+<time id="clock" aria-label="Local time"></time>
 <nav><button id="down" aria-pressed="true">Timer</button><button id="up" aria-pressed="false">Stopwatch</button></nav>
 <div id="time">
 <div class="cell"><input id="h" aria-label="Hours" inputmode="numeric" autocomplete="off" value="00"></div>
@@ -131,6 +133,9 @@ $('mute').onclick = () => { // also silences an alarm that is already going
   save(); draw();
 };
 function draw() {
+  // local time, in the 12 or 24 hour style the device uses. Add second: '2-digit' to show seconds
+  const clock = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  if ($('clock').textContent !== clock) $('clock').textContent = clock;
   const up = s.mode === 'up';
   if (s.end !== null && left() === 0) { s.left = 0; s.end = null; save(); beep(); }
   if (running() && Date.now() - s.seen > 900) save();
